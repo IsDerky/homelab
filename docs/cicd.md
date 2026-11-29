@@ -24,7 +24,7 @@ Cada repo se queda con un workflow de pocas líneas. Un arreglo en el común lle
 
 1. CI en GitHub: lint, tipos, migraciones contra una BD vacía, tests y build.
 2. En el servidor: `git worktree` en `releases/<sha>`, build con una BD desechable, backup de la SQLite, migraciones, cambio atómico del enlace `current` y reinicio.
-3. Health check. Si falla, rollback automático a la versión anterior. Se guardan 3 versiones.
+3. Health check, pidiendo las páginas como llegan las visitas (dominio y `X-Forwarded-Proto: https`). Si falla, rollback automático a la versión anterior. Se guardan 3 versiones.
 4. Aviso por Discord con el resultado.
 
 ## Dependencias
