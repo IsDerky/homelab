@@ -36,6 +36,23 @@ export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=
 
 log() { echo "==> $*"; }
 
+# web_responde <puerto> <dominio> <ruta>...: todas dan 200 pidiéndolas como
+# llegan las visitas (su dominio y https por delante). A 127.0.0.1 a secas no se
+# ven los fallos de reescrituras y redirecciones, que dependen de esas cabeceras.
+# También la usan los pasos de ci_pasos.
+web_responde() {
+  local puerto=$1 dominio=$2 ruta codigo
+  shift 2
+  for ruta in "$@"; do
+    codigo=$(curl -sS -o /dev/null --max-time 20 -w '%{http_code}' \
+      -H "Host: $dominio" -H 'X-Forwarded-Proto: https' -H "X-Forwarded-Host: $dominio" \
+      "http://127.0.0.1:$puerto$ruta" 2>/dev/null) || codigo=000
+    WEB_FALLO="$ruta da $codigo"
+    [[ $codigo == 200 ]] || return 1
+  done
+  WEB_FALLO=""
+}
+
 # Un despliegue de cada repo a la vez.
 exec 9>"/run/lock/deploy-repo-$REPO.lock"
 flock 9
@@ -135,12 +152,12 @@ case "$REPO" in
       ok=0
       for _ in $(seq 30); do
         sleep 2
-        # La misma prueba que el rol roninfc: /api/partidos tira de Chrome
-        if curl -fsS -o /dev/null --max-time 20 http://127.0.0.1:3051/api/partidos; then ok=1; break; fi
+        # La API (como el rol roninfc) y las páginas, que van por otro camino
+        if web_responde 3051 roninfc.digital /api/partidos / /partidos; then ok=1; break; fi
       done
       if [[ $ok != 1 ]]; then
         if [[ -n $PREV && -d $PREV ]]; then
-          log "No responde: vuelvo a $(basename "$PREV" | cut -c1-7)"
+          log "No responde ($WEB_FALLO): vuelvo a $(basename "$PREV" | cut -c1-7)"
           ln -sfn "$PREV" /srv/roninfc/current.tmp
           mv -T /srv/roninfc/current.tmp /srv/roninfc/current
           systemctl restart roninfc
