@@ -37,3 +37,75 @@
     state: started
     daemon_reload: "{{ abuso_units.changed }}"
   when: not (ansible_check_mode and abuso_units.changed)
+
+# Detector de túneles (ver defaults)
+- name: Detector de túneles en los contenedores
+  when: abuso_tuneles
+  block:
+    - name: Script tuneles-contenedores
+      ansible.builtin.copy:
+        src: tuneles-contenedores
+        dest: /usr/local/sbin/tuneles-contenedores
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Unidades tuneles-contenedores
+      ansible.builtin.template:
+        src: tuneles-contenedores.{{ item }}.j2
+        dest: /etc/systemd/system/tuneles-contenedores.{{ item }}
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [service, timer]
+      register: abuso_tuneles_units
+
+    - name: Timer tuneles-contenedores
+      ansible.builtin.systemd_service:
+        name: tuneles-contenedores.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ abuso_tuneles_units.changed }}"
+      when: not (ansible_check_mode and abuso_tuneles_units.changed)
+
+- name: Acción sobre los túneles encontrados
+  when: abuso_tuneles_accion
+  block:
+    - name: Script tuneles-accion
+      ansible.builtin.copy:
+        src: tuneles-accion
+        dest: /usr/local/sbin/tuneles-accion
+        owner: root
+        group: root
+        mode: "0755"
+
+    # Lleva la consulta y la orden del panel: solo root
+    - name: Configuración de tuneles-accion
+      ansible.builtin.copy:
+        content: >-
+          {{ {'prometheus': abuso_tuneles_prometheus, 'bd': abuso_tuneles_bd, 'sql': abuso_tuneles_sql,
+              'orden': abuso_tuneles_orden, 'suspender': abuso_tuneles_suspender | bool, 'enlace': abuso_tuneles_enlace,
+              'tipo_auto': abuso_tuneles_tipo_auto, 'tipo_manual': abuso_tuneles_tipo_manual,
+              'salida': abuso_textfile_dir ~ '/tuneles-accion.prom', 'aviso': abuso_tuneles_aviso} | to_nice_json }}
+        dest: /etc/tuneles-accion.json
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Unidades tuneles-accion
+      ansible.builtin.template:
+        src: tuneles-accion.{{ item }}.j2
+        dest: /etc/systemd/system/tuneles-accion.{{ item }}
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [service, timer]
+      register: abuso_tuneles_accion_units
+
+    - name: Timer tuneles-accion
+      ansible.builtin.systemd_service:
+        name: tuneles-accion.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ abuso_tuneles_accion_units.changed }}"
+      when: not (ansible_check_mode and abuso_tuneles_accion_units.changed)

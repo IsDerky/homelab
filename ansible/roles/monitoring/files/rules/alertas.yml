@@ -205,3 +205,25 @@ groups:
           summary: >-
             El servidor {{ $labels.servidor }} ({{ $labels.instance }}) abre conexiones a muchísimos destinos o sin
             respuesta desde hace 10 min (escaneo o ataque saliente).
+
+      # Rol abuso, detector de túneles: tuneles-accion ya manda el MD al momento y
+      # suspende lo que se puede sin preguntar (el contenedor se para y el hallazgo
+      # desaparece). Esto salta si el túnel sigue vivo a los 15 min: nadie lo ha
+      # decidido o la suspensión falló.
+      - alert: TunelEnContenedor
+        expr: max by (instance, nodo, servidor) (contenedor_tunel) == 1
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            El servidor {{ $labels.servidor }} ({{ $labels.nodo }}) sigue con un túnel o proxy dentro desde hace 15 min.
+            Ver el MD «Túnel o proxy en un servidor» y decidir.
+
+      - alert: DetectorTunelesParado
+        expr: time() - tuneles_ultima_pasada_segundos > 600 or time() - tuneles_accion_ultima_pasada_segundos > 600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "El detector de túneles de {{ $labels.instance }} lleva más de 10 min sin pasar (journalctl -u tuneles-contenedores -u tuneles-accion)."
