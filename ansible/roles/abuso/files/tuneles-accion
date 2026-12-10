@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Qué hacer con los túneles que encuentra tuneles-contenedores en las máquinas con Wings.
+
+Corre en la máquina del panel. Pregunta a Prometheus por contenedor_tunel (lo
+publican todas las máquinas con Wings por node-exporter) y, la primera vez que ve
+un servidor con hallazgos:
+
+  - Lo busca en la BD del panel con la consulta de la configuración (como root por
+    el socket). Tiene que devolver una fila: id, nombre, suspendido (vacío si no),
+    id del dueño, correo, nombre del dueño y 1 si se puede suspender sin preguntar.
+  - Si se puede, no está suspendido y "suspender" está activo, lanza la orden de
+    suspender de la configuración ({id} y {motivo} se sustituyen; sin shell).
+  - Si no, no toca nada.
+  - En todos los casos manda un MD rojo con el servidor, el dueño, lo encontrado,
+    lo que se ha hecho y dónde están las pruebas.
+
+Configuración en TUNELES_CONF (JSON, la escribe Ansible): prometheus, bd, sql (con
+{servidor}), orden, suspender, enlace (URL con {servidor} o vacío), tipo_auto y
+tipo_manual (cómo se llama cada clase de servidor en el MD), salida (.prom con el
+latido) y aviso (discord-dm). Estado en TUNELES_ESTADO: servidores ya tratados, que
+se olvidan a los 7 días sin hallazgos (si vuelve a aparecer avisa otra vez).
+
+Para pruebas: TUNELES_PROM_JSON (respuesta de Prometheus en un fichero) y
+TUNELES_SQL (orden que sustituye a «mariadb -N -B <bd>»).
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+CONF = os.environ.get("TUNELES_CONF", "/etc/tuneles-accion.json")
+ESTADO = os.environ.get("TUNELES_ESTADO", "/var/lib/tuneles-accion")
+SERVIDOR = re.compile(r"^[0-9a-f]{8}$")
+NOMBRES = {"firma_binario": "binario de", "hash_conocido": "muestra conocida", "config_tunel": "config de túnel",
+           "destino_conocido": "conexión a"}
+DEFECTO = {"prometheus": "http://127.0.0.1:9090", "bd": "", "sql": "", "orden": "", "suspender": False, "enlace": "",
+           "tipo_auto": "Se suspende solo", "tipo_manual": "Lo decide una persona", "salida": "",
+           "aviso": "/usr/local/bin/discord-dm"}
+
+
+def configuracion():
+    c = dict(DEFECTO)
+    with open(CONF) as f:
+        c.update(json.load(f))
+    c["suspender"] = c["suspender"] is True or str(c["suspender"]).lower() in ("1", "true", "yes")
+    return c
+
+
+def hallazgos(c):
+    """{servidor: [labels]} de contenedor_tunel == 1."""
+    if os.environ.get("TUNELES_PROM_JSON"):
+        datos = json.load(open(os.environ["TUNELES_PROM_JSON"]))
+    else:
+        url = f"{c['prometheus']}/api/v1/query?" + urllib.parse.urlencode({"query": "contenedor_tunel == 1"})
+        with urllib.request.urlopen(url, timeout=20) as r:
+            datos = json.load(r)
+    if datos.get("status") != "success":
+        raise SystemExit(f"Prometheus no responde bien: {datos}")
+    r = {}
+    for serie in datos["data"]["result"]:
+        m = serie["metric"]
+        if SERVIDOR.match(m.get("servidor", "")):
+            r.setdefault(m["servidor"], []).append(m)
+    return r
+
+
+def ficha(c, servidor):
+    """Datos del servidor en el panel o None. servidor ya viene validado (8 hex)."""
+    if not c["sql"]:
+        return None
+    orden = shlex.split(os.environ["TUNELES_SQL"]) if os.environ.get("TUNELES_SQL") else ["mariadb", "-N", "-B", c["bd"]]
+    r = subprocess.run(orden, input=c["sql"].replace("{servidor}", servidor), capture_output=True, text=True, check=True)
+    filas = [linea.split("\t") for linea in r.stdout.splitlines() if linea.strip()]
+    if not filas or len(filas[0]) < 7:
+        return None
+    f = filas[0]
+    return {"id": f[0], "nombre": f[1], "suspendido": f[2] not in ("", "NULL"), "usuario_id": f[3], "correo": f[4],
+            "usuario": f[5], "auto": f[6].strip() == "1"}
+
+
+def suspender(c, id_servidor, motivo):
+    orden = [t.replace("{id}", id_servidor).replace("{motivo}", motivo) for t in shlex.split(c["orden"])]
+    r = subprocess.run(orden, capture_output=True, text=True, timeout=120)
+    return r.returncode, (r.stdout + r.stderr).strip()[-300:]
+
+
+def avisar(c, titulo, texto, campos, enlace=None):
+    args = [c["aviso"], "-t", titulo, "-c", "red"]
+    for k, v in campos.items():
+        args += ["-f", f"{k}={v}"]
+    if enlace:
+        args += ["-b", f"Ver en el panel={enlace}"]
+    subprocess.run(args + [texto], check=True)
+
+
+def cargar(ruta):
+    try:
+        with open(ruta) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def guardar(ruta, datos):
+    tmp = ruta + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(datos, f, indent=1, sort_keys=True)
+    os.replace(tmp, ruta)
+
+
+def main():
+    c = configuracion()
+    os.makedirs(ESTADO, mode=0o700, exist_ok=True)
+    ruta = f"{ESTADO}/tratados.json"
+    tratados = cargar(ruta)
+    ahora = int(time.time())
+    actuales = hallazgos(c)
+
+    for servidor, series in sorted(actuales.items()):
+        if servidor in tratados:
+            tratados[servidor]["ultimo"] = ahora
+            continue
+        nodo = series[0].get("nodo", "?")
+        cuarentena = series[0].get("cuarentena", "?")
+        deteccion = sorted({f"{NOMBRES.get(s.get('motivo'), s.get('motivo'))} {s.get('detalle', '')}"
+                            + (f" ({s['proceso']})" if s.get("proceso", "-") != "-" else "") for s in series})
+        motivo = "; ".join(deteccion)
+        f = ficha(c, servidor)
+        if f is None:
+            accion = "Nada: no está en el panel. Míralo a mano"
+        elif f["suspendido"]:
+            accion = "Ya estaba suspendido"
+        elif f["auto"] and c["suspender"] and c["orden"]:
+            rc, salida = suspender(c, f["id"], f"Túnel o proxy detectado: {motivo}"[:250])
+            accion = f"Suspendido automáticamente ({c['tipo_auto'].lower()})" if rc == 0 else f"FALLO al suspender (código {rc}): {salida}"
+        elif f["auto"]:
+            accion = "Solo aviso (la suspensión automática está apagada)"
+        else:
+            accion = f"Solo aviso ({c['tipo_manual'].lower()}): decide tú"
+        campos = {"Servidor": f"{f['nombre']} ({servidor})" if f else servidor, "Nodo": nodo}
+        if f:
+            campos["Dueño"] = f"#{f['usuario_id']} {f['usuario']} <{f['correo']}>"
+            campos["Tipo"] = c["tipo_auto"] if f["auto"] else c["tipo_manual"]
+        campos["Acción"] = accion
+        campos["Pruebas"] = f"{cuarentena} en {nodo}"
+        print(f"{servidor} en {nodo}: {motivo} -> {accion}", flush=True)
+        avisar(c, "Túnel o proxy en un servidor", "Encontrado: " + motivo, campos,
+               c["enlace"].replace("{servidor}", servidor) if c["enlace"] else None)
+        tratados[servidor] = {"desde": ahora, "ultimo": ahora, "accion": accion}
+
+    semana = ahora - 7 * 86400
+    guardar(ruta, {k: v for k, v in tratados.items() if v.get("ultimo", 0) > semana})
+    if c["salida"]:
+        tmp = c["salida"] + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("# HELP tuneles_accion_ultima_pasada_segundos Momento de la última pasada buena de tuneles-accion\n"
+                    "# TYPE tuneles_accion_ultima_pasada_segundos gauge\n"
+                    f"tuneles_accion_ultima_pasada_segundos {ahora}\n"
+                    "# HELP tuneles_accion_servidores Servidores con túnel según Prometheus\n"
+                    "# TYPE tuneles_accion_servidores gauge\n"
+                    f"tuneles_accion_servidores {len(actuales)}\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, c["salida"])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(1)

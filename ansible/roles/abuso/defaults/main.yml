@@ -5,3 +5,33 @@
 # monitoring (ConexionAPoolDeMineria, TraficoSalienteAnomalo).
 abuso_textfile_dir: /var/lib/node-exporter/textfile
 abuso_puertos_pool: [3333, 4444, 5555, 6666, 9999, 14433, 14444, 45560, 45700]
+
+# Detector de túneles y proxies (tuneles-contenedores, cada minuto en cada máquina
+# con Wings): firmas dentro de los ejecutables (frp, chisel, gost, xray...),
+# configuraciones de frp, muestras conocidas por sha256 y conexiones a IPs
+# conocidas. Solo publica contenedor_tunel y guarda las pruebas; no para nada.
+abuso_tuneles: true
+abuso_tuneles_hashes: []        # sha256 de muestras vistas
+abuso_tuneles_destinos: []      # IPs de servidores de túnel de abusos anteriores
+abuso_tuneles_cuarentena: /var/tmp
+abuso_tuneles_grupo: ""         # grupo de las carpetas de pruebas (la cuenta de solo lectura)
+
+# Qué hacer con lo encontrado (tuneles-accion, cada minuto, en la máquina del
+# panel): pregunta a Prometheus, busca el servidor en la BD del panel, lo suspende
+# si la consulta dice que se puede sin preguntar y manda un MD siempre.
+abuso_tuneles_accion: false
+abuso_tuneles_suspender: false
+abuso_tuneles_prometheus: http://127.0.0.1:9090
+abuso_tuneles_bd: panel
+# Una fila por servidor ({servidor} = 8 primeras letras del uuid): id, nombre,
+# suspendido (vacío si no), id del dueño, correo, nombre del dueño y 1 si se puede
+# suspender sin preguntar. Vacía = no busca nada y solo avisa.
+#   abuso_tuneles_sql: >-
+#     SELECT s.id, s.name, IF(s.status = 'suspended', 'si', ''), u.id, u.email, u.username, 0
+#     FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.uuidShort = '{servidor}'
+abuso_tuneles_sql: ""
+abuso_tuneles_orden: ""         # orden para suspender, con {id} y {motivo} (sin shell)
+abuso_tuneles_enlace: ""        # URL del panel con {servidor}; vacío = el MD sin botón
+abuso_tuneles_tipo_auto: Se suspende solo
+abuso_tuneles_tipo_manual: Lo decide una persona
+abuso_tuneles_aviso: /usr/local/bin/discord-dm

@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Túneles y proxies en los contenedores de los servidores (desde el host)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tuneles-contenedores
+Environment=TUNELES_SALIDA={{ abuso_textfile_dir }}/tuneles.prom
+Environment=TUNELES_NODO={{ inventory_hostname }}
+Environment=TUNELES_CUARENTENA={{ abuso_tuneles_cuarentena }}
+Environment=TUNELES_GRUPO={{ abuso_tuneles_grupo }}
+Environment=TUNELES_HASHES={{ abuso_tuneles_hashes | join(',') }}
+Environment=TUNELES_DESTINOS={{ abuso_tuneles_destinos | join(',') }}
+StateDirectory=tuneles
+StateDirectoryMode=0700
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=50s
+# Sin PrivateTmp: las pruebas se guardan en {{ abuso_tuneles_cuarentena }} de verdad

@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Qué hacer con los túneles encontrados (suspender lo que se pueda y avisar)
+After=network-online.target mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tuneles-accion
+Environment=TUNELES_CONF=/etc/tuneles-accion.json
+StateDirectory=tuneles-accion
+StateDirectoryMode=0700
+TimeoutStartSec=170s

@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Qué hacer con los túneles encontrados, cada minuto
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

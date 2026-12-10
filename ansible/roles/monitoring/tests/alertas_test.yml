@@ -353,3 +353,47 @@ tests:
               servicio: mi-bot
             exp_annotations:
               summary: "La imagen de mi-bot tiene más de 14 días: la reconstrucción semanal no funciona (journalctl -u quadlet-reconstruir)."
+
+  # Túnel: uno que se suspende a los 10 min (desaparece) no avisa; otro que sigue sí
+  - interval: 1m
+    input_series:
+      - series: 'contenedor_tunel{instance="nodo-a", nodo="nodo2", servidor="ef7e7282", motivo="firma_binario", detalle="frp"}'
+        values: "1x9"
+      - series: 'contenedor_tunel{instance="nodo-a", nodo="nodo2", servidor="abcd1234", motivo="firma_binario", detalle="frp"}'
+        values: "1x30"
+      - series: 'contenedor_tunel{instance="nodo-a", nodo="nodo2", servidor="abcd1234", motivo="destino_conocido", detalle="1.2.3.4:7000"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TunelEnContenedor
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TunelEnContenedor
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: nodo-a
+              nodo: nodo2
+              servidor: abcd1234
+            exp_annotations:
+              summary: >-
+                El servidor abcd1234 (nodo2) sigue con un túnel o proxy dentro desde hace 15 min.
+                Ver el MD «Túnel o proxy en un servidor» y decidir.
+
+  # Detector parado: el latido deja de avanzar en el minuto 10
+  - interval: 1m
+    input_series:
+      - series: 'tuneles_ultima_pasada_segundos{instance="nodo-a"}'
+        values: "0+60x10 600x30"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: DetectorTunelesParado
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: DetectorTunelesParado
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: nodo-a
+            exp_annotations:
+              summary: "El detector de túneles de nodo-a lleva más de 10 min sin pasar (journalctl -u tuneles-contenedores -u tuneles-accion)."
