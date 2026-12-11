@@ -3,7 +3,7 @@
 # las siguen haciendo los timers del rol backup. Los repositorios se montan en
 # solo lectura y se abren con --no-lock, así que no puede borrar ni podar nada.
 backrest_dir: /opt/backrest
-backrest_image: garethgeorge/backrest:v1.14.1
+backrest_image: garethgeorge/backrest:v1.15.1
 
 # Solo en loopback, para nginx
 backrest_port: 8088
