@@ -6,19 +6,25 @@
 abuso_textfile_dir: /var/lib/node-exporter/textfile
 abuso_puertos_pool: [3333, 4444, 5555, 6666, 9999, 14433, 14444, 45560, 45700]
 
-# Detector de túneles y proxies (tuneles-contenedores, cada minuto en cada máquina
-# con Wings): firmas dentro de los ejecutables (frp, chisel, gost, xray...),
-# configuraciones de frp, muestras conocidas por sha256 y conexiones a IPs
-# conocidas. Solo publica contenedor_tunel y guarda las pruebas; no para nada.
+# Detector de túneles y proxies (tuneles-contenedores, en cada máquina con Wings):
+# firmas dentro de los ejecutables (frp, chisel, gost, xray...), configuraciones
+# de frp, muestras conocidas por sha256 y conexiones a IPs conocidas. Solo publica
+# contenedor_tunel y guarda las pruebas (con los .jar del servidor); no para nada.
 abuso_tuneles: true
+# Lo que tarda en actuar es la suma de los dos intervalos más el de Prometheus
+# (30 s): con 20 s y 15 s, alrededor de un minuto en el peor caso. Cada pasada
+# del sensor cuesta poco: los ejecutables ya vistos no se vuelven a leer.
+abuso_tuneles_intervalo: 20s
+abuso_tuneles_accion_intervalo: 15s
 abuso_tuneles_hashes: []        # sha256 de muestras vistas
 abuso_tuneles_destinos: []      # IPs de servidores de túnel de abusos anteriores
 abuso_tuneles_cuarentena: /var/tmp
 abuso_tuneles_grupo: ""         # grupo de las carpetas de pruebas (la cuenta de solo lectura)
 
-# Qué hacer con lo encontrado (tuneles-accion, cada minuto, en la máquina del
-# panel): pregunta a Prometheus, busca el servidor en la BD del panel, lo suspende
-# si la consulta dice que se puede sin preguntar y manda un MD siempre.
+# Qué hacer con lo encontrado (tuneles-accion, en la máquina del panel): pregunta
+# a Prometheus, busca el servidor en la BD del panel, lanza la orden de suspender
+# si la consulta dice que se puede sin preguntar (aunque ya esté suspendido: la
+# orden puede encargarse también de la cuenta) y manda un MD siempre.
 abuso_tuneles_accion: false
 abuso_tuneles_suspender: false
 abuso_tuneles_prometheus: http://127.0.0.1:9090

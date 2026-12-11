@@ -8,8 +8,11 @@ un servidor con hallazgos:
   - Lo busca en la BD del panel con la consulta de la configuración (como root por
     el socket). Tiene que devolver una fila: id, nombre, suspendido (vacío si no),
     id del dueño, correo, nombre del dueño y 1 si se puede suspender sin preguntar.
-  - Si se puede, no está suspendido y "suspender" está activo, lanza la orden de
-    suspender de la configuración ({id} y {motivo} se sustituyen; sin shell).
+  - Si se puede y "suspender" está activo, lanza la orden de suspender de la
+    configuración ({id} y {motivo} se sustituyen; sin shell), también si el servidor
+    ya estaba suspendido: la orden es idempotente y puede ocuparse de más cosas (por
+    ejemplo, de la cuenta del dueño). Las líneas de su salida que empiezan por
+    «Cuenta» van al MD.
   - Si no, no toca nada.
   - En todos los casos manda un MD rojo con el servidor, el dueño, lo encontrado,
     lo que se ha hecho y dónde están las pruebas.
@@ -89,6 +92,12 @@ def suspender(c, id_servidor, motivo):
     return r.returncode, (r.stdout + r.stderr).strip()[-300:]
 
 
+def extra_cuenta(salida):
+    """« · Cuenta …» con las líneas de la orden que hablan de la cuenta."""
+    lineas = [l.strip()[:150] for l in salida.splitlines() if l.strip().startswith("Cuenta")]
+    return "".join(f" · {l}" for l in lineas[:2])
+
+
 def avisar(c, titulo, texto, campos, enlace=None):
     args = [c["aviso"], "-t", titulo, "-c", "red"]
     for k, v in campos.items():
@@ -133,11 +142,16 @@ def main():
         f = ficha(c, servidor)
         if f is None:
             accion = "Nada: no está en el panel. Míralo a mano"
-        elif f["suspendido"]:
-            accion = "Ya estaba suspendido"
         elif f["auto"] and c["suspender"] and c["orden"]:
             rc, salida = suspender(c, f["id"], f"Túnel o proxy detectado: {motivo}"[:250])
-            accion = f"Suspendido automáticamente ({c['tipo_auto'].lower()})" if rc == 0 else f"FALLO al suspender (código {rc}): {salida}"
+            if rc != 0:
+                accion = f"FALLO al suspender (código {rc}): {salida}"
+            elif f["suspendido"]:
+                accion = "Ya estaba suspendido" + extra_cuenta(salida)
+            else:
+                accion = f"Suspendido automáticamente ({c['tipo_auto'].lower()})" + extra_cuenta(salida)
+        elif f["suspendido"]:
+            accion = "Ya estaba suspendido"
         elif f["auto"]:
             accion = "Solo aviso (la suspensión automática está apagada)"
         else:

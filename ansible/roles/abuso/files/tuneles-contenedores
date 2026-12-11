@@ -18,16 +18,22 @@ cgroup de un contenedor de Wings y busca:
 Por cada hallazgo deja una línea en el textfile de node-exporter:
   contenedor_tunel{servidor, nodo, motivo, detalle, proceso, cuarentena} 1
 y la primera vez que ve un contenedor con hallazgos guarda las pruebas (los
-ejecutables y configuraciones marcados, la lista de procesos y las conexiones) en
+ejecutables y configuraciones marcados, la lista de procesos, las conexiones y los
+.jar de las carpetas del servidor, que es por donde suele entrar el lanzador) en
 una carpeta de cuarentena legible por el grupo de la cuenta de solo lectura. No
 para ni toca nada: quien actúa es tuneles-accion, en la máquina del panel.
+
+Las carpetas del servidor se recorren desde la raíz del contenedor sin seguir
+enlaces simbólicos (ni en las carpetas ni en los ficheros): un enlace a /etc/shadow
+dentro del volumen no puede acabar copiado en las pruebas.
 
 Variables (también para las pruebas): TUNELES_PROC (raíz de /proc),
 TUNELES_DOCKER_JSON (salida de docker inspect en un fichero), TUNELES_CONNTRACK
 (salida de conntrack -L en un fichero), TUNELES_SALIDA (.prom), TUNELES_ESTADO
 (carpeta de estado), TUNELES_CUARENTENA (dónde crear las carpetas de pruebas),
 TUNELES_GRUPO (grupo de esas carpetas), TUNELES_NODO, TUNELES_HASHES y
-TUNELES_DESTINOS (listas separadas por comas).
+TUNELES_DESTINOS (listas separadas por comas) y TUNELES_CARPETAS (carpetas de las
+que se guardan los .jar, relativas a la raíz del contenedor).
 """
 import datetime
 import grp
@@ -36,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 
@@ -47,6 +54,9 @@ GRUPO = os.environ.get("TUNELES_GRUPO", "")
 NODO = os.environ.get("TUNELES_NODO") or os.uname().nodename
 HASHES = {h.strip().lower() for h in os.environ.get("TUNELES_HASHES", "").split(",") if h.strip()}
 DESTINOS = {d.strip() for d in os.environ.get("TUNELES_DESTINOS", "").split(",") if d.strip()}
+CARPETAS = [c.strip().strip("/") for c in
+            os.environ.get("TUNELES_CARPETAS", "home/container,home/container/plugins,home/container/mods").split(",")
+            if c.strip().strip("/")]
 
 # Rutas de módulo que los binarios de Go (y alguno de Rust) llevan dentro aunque se
 # renombren. Solo herramientas cuyo único uso es sacar tráfico por otro sitio.
@@ -69,6 +79,8 @@ TROZO = 4 * 1024 * 1024
 SOLAPE = 64
 CONFIG_MAX = 64 * 1024
 COPIA_MAX = 120 * 1024 * 1024   # tope de lo que se copia a la cuarentena por contenedor
+JAR_MAX = 32 * 1024 * 1024      # .jar más grandes (server.jar) solo se apuntan con su hash
+ENTRADAS_MAX = 500              # entradas por carpeta en el listado
 CGROUP_ID = re.compile(r"docker[-/]([0-9a-f]{64})")
 FRP_CONFIG = (re.compile(rb"(?im)^\s*\"?(serverAddr|server_addr)\"?\s*[=:]"), re.compile(rb"(?im)^\s*\"?(serverPort|server_port)\"?\s*[=:]"))
 OPCION_CONFIG = {"-c", "--config", "-config", "--conf", "-conf"}
@@ -196,6 +208,104 @@ def guardar(ruta, datos):
     os.replace(tmp, ruta)
 
 
+def abrir_carpeta(raiz_fd, ruta):
+    """fd de la carpeta ruta (relativa) bajo raiz_fd, sin seguir enlaces en ningún tramo, o None."""
+    fd = os.dup(raiz_fd)
+    try:
+        for parte in ruta.split("/"):
+            if parte in ("", ".", ".."):
+                raise OSError("ruta rara")
+            nuevo = os.open(parte, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nuevo
+        return fd
+    except OSError:
+        os.close(fd)
+        return None
+
+
+def limpio(texto):
+    return "".join(c if c.isprintable() and c not in "\t/" else "_" for c in texto)
+
+
+def guardar_volumen(pid, destino, presupuesto):
+    """Copia los .jar de CARPETAS (vistas desde la raíz del proceso pid) a destino/volumen y deja volumen.txt
+    con todo lo que hay en esas carpetas. Los .jar más nuevos primero. Devuelve los bytes copiados."""
+    try:
+        raiz = os.open(f"{PROC}/{pid}/root", os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return 0
+    copiado = 0
+    lineas = ["carpeta\tnombre\ttipo\ttamaño\tmodificado (UTC)\tsha256\tcopia"]
+    try:
+        for carpeta in CARPETAS:
+            fd = abrir_carpeta(raiz, carpeta)
+            if fd is None:
+                continue
+            try:
+                entradas = []
+                with os.scandir(fd) as it:
+                    for e in it:
+                        if len(entradas) >= ENTRADAS_MAX:
+                            break
+                        try:
+                            st = e.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        entradas.append((e.name, st))
+                entradas.sort(key=lambda x: -x[1].st_mtime)
+                for nombre, st in entradas:
+                    tipo = "enlace" if stat.S_ISLNK(st.st_mode) else "carpeta" if stat.S_ISDIR(st.st_mode) else \
+                        "fichero" if stat.S_ISREG(st.st_mode) else "otro"
+                    fecha = datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                    sha, copia = "-", "-"
+                    if tipo == "fichero" and nombre.lower().endswith(".jar"):
+                        sha, copia, n = copiar_jar(fd, nombre, f"{destino}/volumen/{limpio(carpeta)}", presupuesto - copiado)
+                        copiado += n
+                    lineas.append(f"/{carpeta}\t{limpio(nombre)}\t{tipo}\t{st.st_size}\t{fecha}\t{sha}\t{copia}")
+            finally:
+                os.close(fd)
+    finally:
+        os.close(raiz)
+    with open(f"{destino}/volumen.txt", "w") as f:
+        f.write("\n".join(lineas) + "\n")
+    return copiado
+
+
+def copiar_jar(dir_fd, nombre, carpeta_destino, queda):
+    """(sha256, «sí»/motivo, bytes copiados) de un .jar abierto sin seguir enlaces."""
+    try:
+        fd = os.open(nombre, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError:
+        return "-", "no se pudo abrir", 0
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            return "-", "no es un fichero", 0
+        guardar = st.st_size <= JAR_MAX and st.st_size <= queda
+        salida = None
+        if guardar:
+            os.makedirs(carpeta_destino, exist_ok=True)
+            salida = open(f"{carpeta_destino}/{limpio(nombre)[:200]}", "wb")
+        sha = hashlib.sha256()
+        n = 0
+        try:
+            while True:
+                trozo = f.read(TROZO)
+                if not trozo:
+                    break
+                sha.update(trozo)
+                n += len(trozo)
+                if salida:
+                    salida.write(trozo)
+        finally:
+            if salida:
+                salida.close()
+    if guardar:
+        return sha.hexdigest(), "sí", n
+    return sha.hexdigest(), "no (grande)" if st.st_size > JAR_MAX else "no (tope de copia)", 0
+
+
 def cuarentena(uuid, hallazgos, lista, lineas_red):
     """Copia las pruebas a una carpeta nueva y devuelve su ruta."""
     destino = f"{CUARENTENA}/tunel-{uuid[:8]}-{datetime.datetime.now():%Y%m%d-%H%M}"
@@ -215,6 +325,12 @@ def cuarentena(uuid, hallazgos, lista, lineas_red):
                 hechos.add(nombre)
             except OSError:
                 pass
+    if lista:
+        # Es un extra: si falla (disco lleno, el fichero desaparece) siguen las pruebas y la métrica
+        try:
+            guardar_volumen(lista[0]["pid"], destino, COPIA_MAX - copiado)
+        except OSError as e:
+            print(f"no se pudo copiar el volumen de {uuid}: {e}", flush=True)
     with open(f"{destino}/procesos.txt", "w") as f:
         f.write("pid\tppid\tsha256\tejecutable\torden\n")
         for p in lista:
