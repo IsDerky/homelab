@@ -1,11 +1,11 @@
 # {{ ansible_managed }}
 [Unit]
-Description=Túneles y proxies en los contenedores cada minuto
+Description=Túneles y proxies en los contenedores cada {{ abuso_tuneles_intervalo }}
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=1min
-AccuracySec=5s
+OnUnitActiveSec={{ abuso_tuneles_intervalo }}
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target
