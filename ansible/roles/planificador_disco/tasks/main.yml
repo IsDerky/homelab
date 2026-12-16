@@ -1,0 +1,49 @@
+---
+- name: Cargar el módulo al arrancar
+  ansible.builtin.copy:
+    content: "{{ planificador_disco_tipo }}\n"
+    dest: /etc/modules-load.d/planificador-disco.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: planificador_disco_tipo == 'bfq'
+
+- name: Módulo cargado
+  community.general.modprobe:
+    name: "{{ planificador_disco_tipo }}"
+    state: present
+  when: planificador_disco_tipo == 'bfq'
+
+# Para los discos que aparezcan después (y tras reiniciar)
+- name: Regla de udev
+  vars:
+    # >- junta las líneas: udev quiere la regla en una sola
+    planificador_disco_regla: >-
+      ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk",
+      KERNEL=="{{ planificador_disco_udev }}",
+      ATTR{queue/scheduler}="{{ planificador_disco_tipo }}"
+  ansible.builtin.copy:
+    content: "# Gestionado por Ansible (rol planificador_disco)\n{{ planificador_disco_regla }}\n"
+    dest: /etc/udev/rules.d/60-planificador-disco.rules
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Recargar udev
+
+- name: Planificador actual de cada disco
+  ansible.builtin.command:
+    argv: [cat, "/sys/block/{{ item }}/queue/scheduler"]
+  loop: "{{ ansible_facts['devices'].keys() | select('match', planificador_disco_patron) | sort }}"
+  register: planificador_disco_actual
+  check_mode: false
+  changed_when: false
+
+# En caliente, sin reiniciar: lo que esté en cola termina con el anterior
+- name: Poner el planificador en caliente
+  ansible.builtin.shell: echo {{ planificador_disco_tipo | quote }} > /sys/block/{{ item.item | quote }}/queue/scheduler
+  loop: "{{ planificador_disco_actual.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: ('[' ~ planificador_disco_tipo ~ ']') not in item.stdout
+  changed_when: true
+  notify: Reiniciar Wings si está

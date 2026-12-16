@@ -13,6 +13,8 @@
   ansible.builtin.import_playbook: earlyoom.yml
 - name: Swap comprimida en RAM (zram)
   ansible.builtin.import_playbook: zram.yml
+- name: Planificador de disco (bfq)
+  ansible.builtin.import_playbook: planificador-disco.yml
 - name: Actualizaciones automáticas
   ansible.builtin.import_playbook: actualizaciones.yml
 - name: Cortafuegos
