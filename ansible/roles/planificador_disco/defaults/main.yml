@@ -13,11 +13,14 @@ planificador_disco_udev: "sd[a-z]*|vd[a-z]*|nvme[0-9]*n[0-9]*"
 # contenedor con mucho peso suben aquí (systemctl set-property: en caliente, sin
 # reiniciar, y queda guardado). Las unidades que no existan se saltan. Las tareas
 # de fondo van mejor con IOSchedulingClass=idle en su propia unidad.
+# Ojo con la escala: IOWeight de systemd va de 1 a 10000 (100 por defecto) y
+# systemd lo traduce a la de bfq (1-1000): 1000 se queda en 181; 10000 da 1000,
+# lo mismo que el máximo de un contenedor (--blkio-weight 1000).
 planificador_disco_pesos_servicios:
-  mariadb.service: 1000
-  nginx.service: 1000
-  php8.3-fpm.service: 1000
-  wings.service: 1000
+  mariadb.service: 10000
+  nginx.service: 10000
+  php8.3-fpm.service: 10000
+  wings.service: 10000
 
 # Wings (y Calagopus Wings) mira al arrancar si hay un planificador que aplique
 # los pesos: tras el cambio hay que reiniciarlo. Los servidores de juego siguen.
