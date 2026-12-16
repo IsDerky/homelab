@@ -1,0 +1,13 @@
+---
+# Planificador de E/S de los discos. Con mq-deadline o none el peso de E/S que
+# Docker da a cada contenedor (--blkio-weight, el «io» de Pterodactyl) no hace
+# nada: solo bfq (o io.cost) reparte el disco por pesos cuando hay atasco.
+planificador_disco_tipo: bfq
+
+# Discos a los que se aplica (nombres del kernel; las particiones no)
+planificador_disco_patron: "^(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$"
+planificador_disco_udev: "sd[a-z]*|vd[a-z]*|nvme[0-9]*n[0-9]*"
+
+# Wings (y Calagopus Wings) mira al arrancar si hay un planificador que aplique
+# los pesos: tras el cambio hay que reiniciarlo. Los servidores de juego siguen.
+planificador_disco_reiniciar_wings: true

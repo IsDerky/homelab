@@ -1,0 +1,12 @@
+---
+- name: Recargar udev
+  ansible.builtin.command:
+    argv: [udevadm, control, --reload]
+  changed_when: true
+
+# try-restart: solo si está en marcha; en una máquina sin Wings no hace nada
+- name: Reiniciar Wings si está
+  ansible.builtin.command:
+    argv: [systemctl, try-restart, wings.service]
+  when: planificador_disco_reiniciar_wings
+  changed_when: true

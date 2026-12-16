@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: IsDerky
+  description: Planificador de E/S bfq para que el peso de E/S de cada contenedor reparta el disco
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions: [jammy, noble]
+dependencies: []

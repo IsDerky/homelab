@@ -41,6 +41,7 @@ Roles para montar piezas del homelab:
 - `bbr`: control de congestión BBR y cola `fq`, aplicados en caliente (`playbooks/bbr.yml`).
 - `earlyoom`: mata antes de que la máquina se ahogue sin memoria, primero los servidores de juego y nunca antes las bases de datos, Wings ni el panel (`playbooks/earlyoom.yml`).
 - `zram`: swap comprimida en RAM con zram-tools, por delante de cualquier swap en disco (`playbooks/zram.yml`).
+- `planificador_disco`: planificador de E/S `bfq` en los discos, para que el peso de E/S de cada contenedor reparta el disco cuando hay atasco (`playbooks/planificador-disco.yml`).
 - `mariadb_binlog`: binlogs de MariaDB para restaurar a cualquier minuto con el volcado de `server-backup` (`playbooks/mariadb-binlog.yml`).
 - `rest_server`: destino de restic en solo-añadir para una tercera copia que la máquina de origen no puede borrar; la caducidad se hace en local (`playbooks/rest-server.yml`).
 - `deriva`: cada noche el servidor se pasa `site.yml` en `--check` contra sí mismo y deja en Grafana cuántas tareas cambiarían (`playbooks/deriva.yml`).
@@ -115,6 +116,10 @@ Cada minuto, `earlyoom-contador` suma lo que ha matado (las líneas «sending SI
 ## Rol `zram`
 
 Swap comprimida en RAM (zram-tools, zstd, el 25 % de la RAM por defecto) con prioridad por encima de la swap en disco, y `vm.page-cluster=0`. Antes de que earlyoom tenga que matar nada, lo menos usado se comprime en memoria en vez de ir a disco, y en máquinas sin swap da margen ante un pico. Algunos kernels de nube traen zram en `linux-modules-extra`: el rol lo instala para cada kernel instalado que no tenga el módulo, así que tras actualizar el kernel hay que volver a pasarlo antes de reiniciar.
+
+## Rol `planificador_disco`
+
+Docker da a cada contenedor un peso de E/S (`--blkio-weight`; en Pterodactyl, el «io» de cada servidor), pero en cgroup v2 ese peso solo lo aplica `bfq` (o `io.cost`): con `mq-deadline` o `none`, que es lo que traen muchas máquinas, todos los contenedores se reparten el disco a partes iguales aunque tengan pesos distintos. El rol carga `bfq` al arrancar, deja una regla de udev para los discos (también los que se conecten después) y lo pone en caliente. Medido con fio: un solo contenedor rinde casi igual (−1,5 %), y dos escribiendo a la vez con pesos 100 y 1000 pasan de ir a la par a repartirse ~1:9. Si el disco está libre, nadie va más lento. Wings mira al arrancar si los pesos tienen efecto, así que tras el cambio se reinicia (`systemctl try-restart`: solo si está en marcha; los servidores de juego siguen).
 
 ## Rol `mariadb_binlog`
 
