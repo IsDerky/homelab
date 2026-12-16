@@ -8,6 +8,17 @@ planificador_disco_tipo: bfq
 planificador_disco_patron: "^(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$"
 planificador_disco_udev: "sd[a-z]*|vd[a-z]*|nvme[0-9]*n[0-9]*"
 
+# bfq reparte entre hermanos: los contenedores (docker-*.scope) compiten con los
+# servicios de system.slice, que tienen peso 100. Los que no deben esperar a un
+# contenedor con mucho peso suben aquí (systemctl set-property: en caliente, sin
+# reiniciar, y queda guardado). Las unidades que no existan se saltan. Las tareas
+# de fondo van mejor con IOSchedulingClass=idle en su propia unidad.
+planificador_disco_pesos_servicios:
+  mariadb.service: 1000
+  nginx.service: 1000
+  php8.3-fpm.service: 1000
+  wings.service: 1000
+
 # Wings (y Calagopus Wings) mira al arrancar si hay un planificador que aplique
 # los pesos: tras el cambio hay que reiniciarlo. Los servidores de juego siguen.
 planificador_disco_reiniciar_wings: true
