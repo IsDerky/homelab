@@ -639,7 +639,7 @@ Para que las alertas vean estas unidades: el usuario en `monitoring_systemd_usua
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `quadlet_servicios` | `[]` | `{nombre, usuario, imagen, memoria}` y opcionales `descripcion`, `orden`, `red`, `volumenes`, `entorno`, `fichero_entorno`, `solo_lectura`, `arrancar`, `subid` |
+| `quadlet_servicios` | `[]` | `{nombre, usuario, imagen, memoria}` y opcionales `descripcion`, `orden`, `red`, `volumenes`, `tmpfs`, `entorno`, `fichero_entorno`, `solo_lectura`, `arrancar`, `subid` |
 | `quadlet_home_base` | `/var/lib/quadlet` | Homes de los usuarios (imágenes y unidades) |
 | `quadlet_subid_base` | `1000000000` | Primer subuid; cada servicio usa 65536 desde aquí según su posición |
 | `quadlet_espera_arranque` | `10` | Segundos que tiene que seguir activo tras arrancar |

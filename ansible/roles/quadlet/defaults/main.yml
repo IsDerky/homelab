@@ -14,6 +14,7 @@
 #     red: host                         # opcional: host = loopback compartido
 #     volumenes:                        # host:contenedor[:opciones]; el host se crea del usuario
 #       - /var/lib/mi-bot:/var/lib/mi-bot
+#     tmpfs:                            # carpetas en memoria, «ruta:opciones» (p. ej. /tmp:rw,size=512m,mode=1777)
 #     entorno:                          # variables en claro (nada secreto)
 #       NODE_ENV: production
 #     fichero_entorno: /etc/mi-bot.env  # opcional: se copia al home del usuario (0600)

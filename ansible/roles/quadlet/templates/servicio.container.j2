@@ -23,6 +23,9 @@ Network={{ quadlet_s.red }}
 {% for v in quadlet_s.volumenes | default([]) %}
 Volume={{ v }}
 {% endfor %}
+{% for t in quadlet_s.tmpfs | default([]) %}
+Tmpfs={{ t }}
+{% endfor %}
 {% if quadlet_s.fichero_entorno is defined %}
 EnvironmentFile=%h/.config/{{ quadlet_s.nombre }}.env
 {% endif %}
