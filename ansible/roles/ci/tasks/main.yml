@@ -182,6 +182,52 @@
     label: "{{ ci_runner.carpeta }}"
   when: ci_github | bool and not ansible_check_mode
 
+# config.sh solo pone etiquetas al registrar: un runner que ya existía no recibe
+# las que se añaden después a la configuración (y el job que las pide se queda
+# en cola). Se dejan las propias como en la configuración; las de sistema
+# (self-hosted, Linux, X64) no se tocan. En --check solo dice qué cambiaría.
+- name: Leer la ficha de los runners que ya estaban
+  ansible.builtin.slurp:
+    src: "{{ item.stat.path }}"
+  loop: "{{ ci_runner_stat.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.carpeta }}"
+  register: ci_runner_ficha
+  when: ci_github | bool
+
+- name: Etiquetas de los runners como en la configuración
+  ansible.builtin.shell: |
+    set -euo pipefail
+    R="$API/actions/runners/$ID"
+    tiene=$(gh api "$R" --jq '[.labels[] | select(.type == "custom") | .name] | sort | join(",")')
+    if [ "$tiene" = "$QUIERO" ]; then
+      echo "igual: $tiene"
+      exit 0
+    fi
+    echo "cambia: $tiene -> $QUIERO"
+    [ "$SOLO_VER" = 1 ] && exit 0
+    args=()
+    IFS=, read -ra etiquetas <<<"$QUIERO"
+    for e in "${etiquetas[@]}"; do args+=(-f "labels[]=$e"); done
+    gh api -X PUT "$R/labels" "${args[@]}" >/dev/null
+  args:
+    executable: /bin/bash
+  environment:
+    API: "{{ item.item.item.api }}"
+    # .runner lo escribe el runner con BOM delante
+    ID: "{{ (item.content | b64decode | regex_replace('^﻿', '') | from_json).agentId }}"
+    QUIERO: "{{ item.item.item.etiquetas | sort | join(',') }}"
+    SOLO_VER: "{{ ansible_check_mode | ternary('1', '0') }}"
+  loop: "{{ ci_runner_ficha.results | default([]) | rejectattr('skipped', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.item.item.carpeta }}"
+  register: ci_etiquetas
+  changed_when: ci_etiquetas.stdout is search('^cambia:')
+  check_mode: false
+  delegate_to: localhost
+  become: false
+  when: ci_github | bool
+
 # svc.sh deja en .service el nombre de la unidad que ha creado
 - name: ¿Unidad de cada runner?
   ansible.builtin.stat:
