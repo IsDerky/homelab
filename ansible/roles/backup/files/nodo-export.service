@@ -6,3 +6,5 @@ After=apt-daily-upgrade.service
 Type=oneshot
 ExecStart=/usr/local/sbin/nodo-export
 Nice=10
+# Con bfq, solo usa el disco cuando nadie más lo pide
+IOSchedulingClass=idle

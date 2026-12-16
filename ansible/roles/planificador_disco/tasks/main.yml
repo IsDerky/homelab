@@ -38,6 +38,28 @@
   check_mode: false
   changed_when: false
 
+- name: Servicios de la máquina
+  ansible.builtin.service_facts:
+
+- name: Peso de E/S actual de los servicios
+  ansible.builtin.command:
+    argv: [systemctl, show, -P, IOWeight, "{{ item.key }}"]
+  loop: "{{ planificador_disco_pesos_servicios | dict2items | selectattr('key', 'in', ansible_facts['services']) }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: planificador_disco_pesos_actuales
+  check_mode: false
+  changed_when: false
+
+- name: Peso de E/S de los servicios
+  ansible.builtin.command:
+    argv: [systemctl, set-property, "{{ item.item.key }}", "IOWeight={{ item.item.value }}"]
+  loop: "{{ planificador_disco_pesos_actuales.results }}"
+  loop_control:
+    label: "{{ item.item.key }}={{ item.item.value }}"
+  when: item.stdout | trim != item.item.value | string
+  changed_when: true
+
 # En caliente, sin reiniciar: lo que esté en cola termina con el anterior
 - name: Poner el planificador en caliente
   ansible.builtin.shell: echo {{ planificador_disco_tipo | quote }} > /sys/block/{{ item.item | quote }}/queue/scheduler

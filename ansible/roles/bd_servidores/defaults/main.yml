@@ -32,6 +32,11 @@ bd_servidores_port: 3306
 bd_servidores_mem: 768m
 bd_servidores_buffer_pool: 256M
 
+# Peso de E/S de los tres contenedores (1-1000; sin ponerlo, 100 como cualquier servicio). Con
+# el planificador bfq, por encima de los servidores de juego: una consulta de un
+# plugin no espera a que otro servidor termine de generar mapa.
+bd_servidores_peso_io: 1000
+
 # PostgreSQL
 bd_servidores_postgres: true
 bd_servidores_postgres_image: postgres:17.12
