@@ -129,3 +129,23 @@
   when: item.activo | bool and not ansible_check_mode
   loop_control:
     label: "{{ item.puerto }}"
+
+# docker compose 5.7 guarda blkio_config.weight en el contenedor pero no siempre
+# lo pone en su cgroup al crearlo (con 5.6 sí). docker update lo aplica en
+# caliente, sin reiniciar; solo toca los que no lo tengan ya.
+- name: Peso de E/S en el cgroup de los contenedores
+  ansible.builtin.shell: |
+    set -o pipefail
+    for c in bd-servidores bd-servidores-postgres bd-servidores-mongo; do
+      id=$(docker inspect -f '{{ '{{' }}.Id{{ '}}' }}' "$c" 2>/dev/null) || continue
+      f=/sys/fs/cgroup/system.slice/docker-$id.scope/io.bfq.weight
+      [ -f "$f" ] || continue
+      grep -qx 'default {{ bd_servidores_peso_io }}' "$f" && continue
+      docker update --blkio-weight {{ bd_servidores_peso_io }} "$c" >/dev/null
+      echo "aplicado: $c"
+    done
+  args:
+    executable: /bin/bash
+  register: bd_servidores_peso
+  changed_when: "'aplicado:' in bd_servidores_peso.stdout"
+  when: not ansible_check_mode
