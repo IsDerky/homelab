@@ -651,7 +651,7 @@ Push a `main` → las comprobaciones corren en `ubuntu-latest` → el runner del
 - **Los runners corren como `deployer`**, sin contraseña ni shell, y su sudoers solo le deja `deploy-repo <repo> *` para los repos de `ci_repos`.
 - **`deploy-repo` no usa la carpeta del runner.** Trae el repo a `/var/lib/deploy-repo/<repo>` con una deploy key de solo lectura (clave de host de GitHub fijada) y solo instala commits que ya están en `origin/main`: quien tome el runner solo puede desplegar lo publicado. Un despliegue de cada repo a la vez, y si falla, DM con la fase.
 - **Las webs las compila `webbuild`**, sin privilegios, sobre una copia del código. Se publican cambiando un enlace (`releases/<sha>`) y, si el servicio está encendido, se reinicia, se prueba y se vuelve a la versión anterior si no responde.
-- **GitHub desde el controlador.** Con `gh` logueado, el rol sube las deploy keys que falten y registra los runners que falten (token de registro de 1 h que no se guarda). La versión del runner no se fija: se actualiza solo, así que solo cuenta al registrarlo, y se comprueba con la sha256 de sus notas de versión. Con `ci_github: false` solo hace la parte del servidor.
+- **GitHub desde el controlador.** Con `gh` logueado, el rol sube las deploy keys que falten y registra los runners que falten (token de registro de 1 h que no se guarda). A los que ya estaban les deja las etiquetas propias como en la configuración (`config.sh` solo las pone al registrar; las de sistema no se tocan; con `--check` solo dice cuáles cambiarían). La versión del runner no se fija: se actualiza solo, así que solo cuenta al registrarlo, y se comprueba con la sha256 de sus notas de versión. Con `ci_github: false` solo hace la parte del servidor.
 - **`ci_repos_retirados`**: para el runner, quita su unidad y su carpeta, la copia del repo y la deploy key, y lo da de baja en GitHub (runner y deploy key).
 
 | Variable | Por defecto | |
@@ -659,7 +659,7 @@ Push a `main` → las comprobaciones corren en `ubuntu-latest` → el runner del
 | `ci_repos` | oficina, asistente, roninfc | `{nombre, github}`. Cada uno con su caso en `deploy-repo` o sus pasos en `ci_pasos` |
 | `ci_pasos` | `{}` | `nombre: fichero` del controlador con los pasos de despliegue de un repo sin caso propio. `deploy-repo` los carga con `source` tras traer el commit |
 | `ci_repos_retirados` | `[]` | Mismo formato, más `borrar` (lista de carpetas que dejó su despliegue) |
-| `ci_github` | `true` | Deploy keys y runners nuevos con `gh` |
+| `ci_github` | `true` | Deploy keys, runners nuevos y etiquetas con `gh` |
 | `ci_runners_dir` | `/opt/actions-runner` | |
 
 ## Rol `monitoring`
