@@ -1,6 +1,6 @@
 ---
 adguard_dir: /opt/adguard
-adguard_image: adguard/adguardhome:v0.107.79
+adguard_image: adguard/adguardhome:v0.107.80
 
 # IP donde escucha el DNS (53 tcp/udp). Obligatoria: en 127.0.0.53:53 ya está
 # systemd-resolved, así que no puede ser 0.0.0.0.
@@ -12,7 +12,7 @@ adguard_panel_port: 3000
 # Unbound como resolvedor recursivo detrás de AdGuard: pregunta directamente a
 # los servidores raíz y valida DNSSEC, sin pasar por Quad9, Cloudflare, etc.
 adguard_unbound: false
-adguard_unbound_image: klutchell/unbound:1.26.2
+adguard_unbound_image: klutchell/unbound:v1.26.3
 # Red propia del compose con IP fija para Unbound (AdGuard la usa como upstream)
 adguard_network_subnet: 172.31.53.0/24
 adguard_unbound_ip: 172.31.53.53
