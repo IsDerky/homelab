@@ -1,6 +1,6 @@
 ---
 vaultwarden_dir: /opt/vaultwarden
-vaultwarden_image: vaultwarden/server:1.37.5
+vaultwarden_image: vaultwarden/server:1.38.0
 
 # Solo en loopback, para nginx
 vaultwarden_port: 8086
